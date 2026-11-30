@@ -103,6 +103,8 @@ excluded_features_after_LASSO = coefficient_series[coefficient_series==0] # Sinc
 print(f"\nFeatures before LASSO: {X.shape[1]}")
 print(f"Features after  LASSO: {len(surviving_features)}")
 print(f"Features excluded after LASSO: {len(excluded_features_after_LASSO)}")
+if surviving_features.empty:
+    raise SystemExit("LASSO dropped all features")
 df_surviving_features = df[drop_cols + list(surviving_features.index)]
 df_surviving_features.to_csv(OUT_FEAT, index=False) # saving the final feature matrix
 coef_df = coefficient_series.reset_index()
@@ -130,17 +132,6 @@ OUT_PATH_PLOT = os.path.join(BASE_DIR, "lasso_path_plot_pipeline_A_mic")
 plt.savefig(OUT_PATH_PLOT, dpi=150)
 plt.close()
 print(f"Saved path plot --> {OUT_PATH_PLOT}")
-fig, ax = plt.subplots(figsize=(10, max(4, len(surviving_features) * 0.3)))
-colors = ["steelblue" if v > 0 else "tomato" for v in surviving_features.values]
-ax.barh(surviving_features.index, surviving_features.values, color=colors)
-ax.set_xlabel("LASSO Coefficient")
-ax.set_title(f"Surviving Features after mRMR + LASSO  (α = {lasso.alpha_:.5f}) (MIC)")
-ax.axvline(0, color="black", linewidth=0.8)
-plt.tight_layout()
-
-plt.savefig(OUT_PLOT, dpi=150)
-plt.close()
-print(f"Saved bar chart --> {OUT_PLOT}")
 
 
 from sklearn.linear_model import lasso_path
@@ -149,7 +140,7 @@ alphas_path, coefs_path, _ = lasso_path(X_train, y_train_centered, alphas=lasso.
 coef_at_chosen = pd.Series(lasso.coef_, index=X.columns)
 sorted_by_abs = coef_at_chosen.abs().sort_values(ascending=False)
 top10_names    = sorted_by_abs.head(10).index.tolist()
-bottom10_names = sorted_by_abs.tail(10).index.tolist()
+bottom10_names = surviving_features.abs().sort_values().head(10).index.tolist()
 top10_idx    = [X.columns.get_loc(n) for n in top10_names]
 bottom10_idx = [X.columns.get_loc(n) for n in bottom10_names]
 fig, ax = plt.subplots(figsize=(12, 6))
@@ -232,7 +223,7 @@ plt.close()
 print(f"Saved full bar chart --> {OUT_PLOT}")
 
 import seaborn as sns
-surviving_df = df[list(surviving_features.index)]
+surviving_df = X_train[surviving_features.index]
 corr_matrix = surviving_df.corr()
 fig, ax = plt.subplots(figsize=(max(8, len(surviving_features) * 0.5),
                                 max(6, len(surviving_features) * 0.5)))
@@ -253,7 +244,7 @@ OUT_HEATMAP = os.path.join(BASE_DIR, "lasso_correlation_heatmap_pipeline_A_mic")
 plt.savefig(OUT_HEATMAP, dpi=150)
 plt.close()
 print(f"Saved heatmap --> {OUT_HEATMAP}")
-excluded_df = df[list(excluded_features_after_LASSO.index)]
+excluded_df = X_train[excluded_features_after_LASSO.index]
 corr_matrix_excl = excluded_df.corr()
 
 fig, ax = plt.subplots(figsize=(max(12, len(excluded_features_after_LASSO) * 0.15),
