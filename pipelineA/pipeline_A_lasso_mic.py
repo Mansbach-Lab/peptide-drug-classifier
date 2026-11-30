@@ -32,7 +32,8 @@ Output:
 
 import pandas as pd
 from sklearn.linear_model import LassoCV
-from sklearn.preprocessing import LabelEncoder
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.model_selection import KFold
 import matplotlib.pyplot as plt
 import os
 from time import time
@@ -41,10 +42,10 @@ from time import time
 BASE_DIR = "/mnt/c/Users/najla/Downloads/SCOL 391 - Mansbach/CleaningDBsScripts/dbaasp_grampa_hemolytik_hc50_mic_ANALYSIS"
 #BASE_DIR   = "/mnt/c/Users/najla/Downloads/SCOL 391 - Mansbach/CleaningDBsScripts/dbaasp_grampa_hemolytik_hc50_mic_ANALYSIS/FSTAT" # for now, let's focus on mutual info
 #INPUT_CSV  = os.path.join(BASE_DIR, "features_mrmrMRMR.csv") # either from mutual info or from fstat
-INPUT_CSV  = os.path.join(BASE_DIR, "features_mRMR_pipeline_A_hc50.csv")
-OUT_FEAT   = os.path.join(BASE_DIR, "lasso_pipeline_A_HC50_features.csv")
-OUT_COEF   = os.path.join(BASE_DIR, "lasso_pipeline_A_HC50_coefficients.csv")
-OUT_PLOT   = os.path.join(BASE_DIR, "lasso_pipeline_A_HC50_coef_plot.png")
+INPUT_CSV  = os.path.join(BASE_DIR, "features_mRMR_pipeline_A_mic.csv")
+OUT_FEAT   = os.path.join(BASE_DIR, "lasso_pipeline_A_MIC_features.csv")
+OUT_COEF   = os.path.join(BASE_DIR, "lasso_pipeline_A_MIC_coefficients.csv")
+OUT_PLOT   = os.path.join(BASE_DIR, "lasso_pipeline_A_MIC_coef_plot.png")
 
 # load the data
 print("Debugging: loading mRMR selected features")
@@ -57,7 +58,7 @@ df = pd.read_csv(INPUT_CSV)
 
 LABEL_COL = "Class" # this is the target column ("selective" "inactive" etc.)
 ID_COL = ["SequenceIndex", "Sequence"] # this is for the columns that are non-features
-TARGET = "log10hc50"
+TARGET = "log10mic"
 META = [LABEL_COL, "log10hc50", "log10mic", "Split"] + [c for c in ID_COL if c in df.columns]
 drop_cols = [c for c in META if c in df.columns]
 
@@ -67,7 +68,6 @@ y = df[TARGET]
 # LabelEncode maps the 4 classes into integers as LassoCV needs numeric digits to operate. Output is for debugging.
 #le = LabelEncoder()
 #y = le.fit_transform(y_raw)
-y = df[TARGET]
 #print(f"Classes: {dict(zip(le.classes_, le.transform(le.classes_)))}")
 print(f"Feature matrix shape: {X.shape}")
 
@@ -75,15 +75,19 @@ print(f"Feature matrix shape: {X.shape}")
 # The penalty L1 forces less informative features to have their coefficients shrunk all the way to 0.
 # CV basically tries a range of regularization strengths (lambda/alpha) and picks the one with the best performance.
 
-train_mask = df["Split"] == "train"
+train_mask = (df["Split"] == "train") & df[TARGET].notna()
 X_train = X.loc[train_mask]
 y_train = y.loc[train_mask]
+# standardize features (fit on train only) and center y for lasso_path
+scaler = StandardScaler()
+X_train = pd.DataFrame(scaler.fit_transform(X_train), index=X_train.index, columns=X_train.columns)
+y_train_centered = y_train - y_train.mean()
 print(f"Fitting LASSO on {len(X_train)} train rows ({X_train.shape[1]} features).")
 
 t0 = time()
 print("Starting LASSO...")
 lasso = LassoCV(
-    cv=5,
+    cv=KFold(5, shuffle=True, random_state=42),
     max_iter=10_000, #Scikit learn default is 1000, but I decided to go with 10000 because there is simply too many features and it will cause a Convergence warning
     n_jobs=-1,
     random_state=42
@@ -108,7 +112,7 @@ coef_df = coef_df.sort_values("lasso_coefficient", key=abs, ascending=False)
 coef_df.to_csv(OUT_COEF, index=False) # False means it was excluded, true means LASSO kept the feature.
 
 from sklearn.linear_model import lasso_path
-alphas_path, coefs_path, _ = lasso_path(X_train, y_train, alphas=lasso.alphas_, max_iter=10_000)
+alphas_path, coefs_path, _ = lasso_path(X_train, y_train_centered, alphas=lasso.alphas_, max_iter=10_000)
 fig, ax = plt.subplots(figsize=(12,6))
 for coef_row in coefs_path:
     ax.plot(alphas_path, coef_row, linewidth=0.7, alpha=0.6)
@@ -118,11 +122,11 @@ ax.set_xscale("log")
 ax.invert_xaxis() 
 ax.set_xlabel("α (log scale, decreasing -->)")
 ax.set_ylabel("Coefficient value")
-ax.set_title("LASSO Regularization Path (post-mRMR features) (HC50)")
+ax.set_title("LASSO Regularization Path (post-mRMR features) (MIC)")
 ax.legend()
 plt.tight_layout()
 
-OUT_PATH_PLOT = os.path.join(BASE_DIR, "lasso_path_plot_pipeline_A_hc50")
+OUT_PATH_PLOT = os.path.join(BASE_DIR, "lasso_path_plot_pipeline_A_mic")
 plt.savefig(OUT_PATH_PLOT, dpi=150)
 plt.close()
 print(f"Saved path plot --> {OUT_PATH_PLOT}")
@@ -130,7 +134,7 @@ fig, ax = plt.subplots(figsize=(10, max(4, len(surviving_features) * 0.3)))
 colors = ["steelblue" if v > 0 else "tomato" for v in surviving_features.values]
 ax.barh(surviving_features.index, surviving_features.values, color=colors)
 ax.set_xlabel("LASSO Coefficient")
-ax.set_title(f"Surviving Features after mRMR + LASSO  (α = {lasso.alpha_:.5f}) (HC50)")
+ax.set_title(f"Surviving Features after mRMR + LASSO  (α = {lasso.alpha_:.5f}) (MIC)")
 ax.axvline(0, color="black", linewidth=0.8)
 plt.tight_layout()
 
@@ -141,7 +145,7 @@ print(f"Saved bar chart --> {OUT_PLOT}")
 
 from sklearn.linear_model import lasso_path
 print("Computing LASSO path for plot...")
-alphas_path, coefs_path, _ = lasso_path(X_train, y_train, alphas=lasso.alphas_, max_iter=10_000)
+alphas_path, coefs_path, _ = lasso_path(X_train, y_train_centered, alphas=lasso.alphas_, max_iter=10_000)
 coef_at_chosen = pd.Series(lasso.coef_, index=X.columns)
 sorted_by_abs = coef_at_chosen.abs().sort_values(ascending=False)
 top10_names    = sorted_by_abs.head(10).index.tolist()
@@ -157,10 +161,10 @@ ax.set_xscale("log")
 ax.invert_xaxis()
 ax.set_xlabel("α (log scale, decreasing -->)")
 ax.set_ylabel("Coefficient value")
-ax.set_title("LASSO Path — Top 10 Features by |Coefficient| (HC50)")
+ax.set_title("LASSO Path — Top 10 Features by |Coefficient| (MIC)")
 ax.legend(fontsize=8, loc="best")
 plt.tight_layout()
-OUT_PATH_TOP10 = os.path.join(BASE_DIR, "lasso_path_top10_pipeline_A_hc50")
+OUT_PATH_TOP10 = os.path.join(BASE_DIR, "lasso_path_top10_pipeline_A_mic")
 plt.savefig(OUT_PATH_TOP10, dpi=150)
 plt.close()
 print(f"Saved top 10 path plot --> {OUT_PATH_TOP10}")
@@ -175,10 +179,10 @@ ax.set_xscale("log")
 ax.invert_xaxis()
 ax.set_xlabel("α (log scale, decreasing -->)")
 ax.set_ylabel("Coefficient value")
-ax.set_title("LASSO Path — Bottom 10 Features by |Coefficient| (HC50)")
+ax.set_title("LASSO Path — Bottom 10 Features by |Coefficient| (MIC)")
 ax.legend(fontsize=8, loc="best")
 plt.tight_layout()
-OUT_PATH_BOT10 = os.path.join(BASE_DIR, "lasso_path_bottom10_pipeline_A_hc50")
+OUT_PATH_BOT10 = os.path.join(BASE_DIR, "lasso_path_bottom10_pipeline_A_mic")
 plt.savefig(OUT_PATH_BOT10, dpi=150)
 plt.close()
 print(f"Saved bottom 10 path plot --> {OUT_PATH_BOT10}")
@@ -191,10 +195,10 @@ fig, ax = plt.subplots(figsize=(10, 5))
 colors = ["steelblue" if v > 0 else "tomato" for v in top10_surviving.values]
 ax.barh(top10_surviving.index, top10_surviving.values, color=colors)
 ax.set_xlabel("LASSO Coefficient")
-ax.set_title(f"Top 10 Surviving Features by |Coefficient|  (α = {lasso.alpha_:.5f}) (HC50)")
+ax.set_title(f"Top 10 Surviving Features by |Coefficient|  (α = {lasso.alpha_:.5f}) (MIC)")
 ax.axvline(0, color="black", linewidth=0.8)
 plt.tight_layout()
-OUT_BAR_TOP10 = os.path.join(BASE_DIR, "lasso_bar_top10_pipeline_A_hc50")
+OUT_BAR_TOP10 = os.path.join(BASE_DIR, "lasso_bar_top10_pipeline_A_mic")
 plt.savefig(OUT_BAR_TOP10, dpi=150)
 plt.close()
 print(f"Saved top 10 bar chart --> {OUT_BAR_TOP10}")
@@ -207,10 +211,10 @@ fig, ax = plt.subplots(figsize=(10, 5))
 colors = ["steelblue" if v > 0 else "tomato" for v in bottom10_surviving.values]
 ax.barh(bottom10_surviving.index, bottom10_surviving.values, color=colors)
 ax.set_xlabel("LASSO Coefficient")
-ax.set_title(f"Bottom 10 Surviving Features by |Coefficient|  (α = {lasso.alpha_:.5f}) (HC50)")
+ax.set_title(f"Bottom 10 Surviving Features by |Coefficient|  (α = {lasso.alpha_:.5f}) (MIC)")
 ax.axvline(0, color="black", linewidth=0.8)
 plt.tight_layout()
-OUT_BAR_BOT10 = os.path.join(BASE_DIR, "lasso_bar_bottom10_pipeline_A_hc50")
+OUT_BAR_BOT10 = os.path.join(BASE_DIR, "lasso_bar_bottom10_pipeline_A_mic")
 plt.savefig(OUT_BAR_BOT10, dpi=150)
 plt.close()
 print(f"Saved bottom 10 bar chart --> {OUT_BAR_BOT10}")
@@ -220,7 +224,7 @@ fig, ax = plt.subplots(figsize=(10, max(4, len(surviving_features) * 0.3)))
 colors = ["steelblue" if v > 0 else "tomato" for v in surviving_features.values]
 ax.barh(surviving_features.index, surviving_features.values, color=colors)
 ax.set_xlabel("LASSO Coefficient")
-ax.set_title(f"All Surviving Features Post mRMR + LASSO  (α = {lasso.alpha_:.5f}) (HC50)")
+ax.set_title(f"All Surviving Features Post mRMR + LASSO  (α = {lasso.alpha_:.5f}) (MIC)")
 ax.axvline(0, color="black", linewidth=0.8)
 plt.tight_layout()
 plt.savefig(OUT_PLOT, dpi=150)
@@ -243,9 +247,9 @@ sns.heatmap(
     annot=len(surviving_features) <= 20, 
     fmt=".2f"
 )
-ax.set_title("Correlation Matrix - Surviving Features Post LASSO (HC50)")
+ax.set_title("Correlation Matrix - Surviving Features Post LASSO (MIC)")
 plt.tight_layout()
-OUT_HEATMAP = os.path.join(BASE_DIR, "lasso_correlation_heatmap_pipeline_A_hc50")
+OUT_HEATMAP = os.path.join(BASE_DIR, "lasso_correlation_heatmap_pipeline_A_mic")
 plt.savefig(OUT_HEATMAP, dpi=150)
 plt.close()
 print(f"Saved heatmap --> {OUT_HEATMAP}")
@@ -266,9 +270,9 @@ sns.heatmap(
     xticklabels=False,
     yticklabels=False
 )
-ax.set_title("Correlation Matrix — 194 Excluded Features Post LASSO (HC50)")
+ax.set_title(f"Correlation Matrix - {len(excluded_features_after_LASSO)} Excluded Features Post LASSO (MIC)")
 plt.tight_layout()
-OUT_HEATMAP_EXCL = os.path.join(BASE_DIR, "lasso_correlation_heatmap_excluded_pipeline_A_hc50")
+OUT_HEATMAP_EXCL = os.path.join(BASE_DIR, "lasso_correlation_heatmap_excluded_pipeline_A_mic")
 plt.savefig(OUT_HEATMAP_EXCL, dpi=150)
 plt.close()
 print(f"Saved excluded heatmap --> {OUT_HEATMAP_EXCL}")
