@@ -24,7 +24,7 @@ from sklearn.feature_selection import SelectKBest, f_classif
 from sklearn.metrics import classification_report
 df = pd.read_csv("features_scaled_A.csv")  # output of pipeline_A_scaling.py
 META_COLUMNS = ["SequenceIndex", "Sequence", "Class", "log10hc50", "log10mic", "Split"]
-CLASS_NAMES = ["Inactive", "Selective", "Pure hemolytic", "Both active/toxic"]
+CLASS_NAMES = ["Selective", "Pure Hemolytic", "Both Active/Toxic", "Inactive"]
 # restrict to the train split only for pipeline A
 if "Split" not in df.columns:
     raise ValueError("Expected a 'Split' column from pipeline_A_step0_split.py — got none.")

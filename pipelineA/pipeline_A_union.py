@@ -84,7 +84,7 @@ print(f"Training size: {len(X_train)} rows.")
 print(f"Testing size: {len(X_test)} rows.")
 print(f"Features: {X_train.shape[1]}")
 
-#based on pipeline_A_hyperparameter_search numbers, hardcoded
+# C=1.0 / gamma="scale" are sklearn defaults (not tuned on the mRMR+LASSO feature path)
 svm = SVC(
     kernel="rbf",
     C=1.0,

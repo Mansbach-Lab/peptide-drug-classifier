@@ -14,7 +14,6 @@ weighted F1, classification report, 5-fold CV macro/weighted (mean +/- std).
 Sources: https://machinelearningmastery.com/smote-oversampling-for-imbalanced-classification/
 https://www.geeksforgeeks.org/machine-learning/smote-for-imbalanced-classification-with-python/
 """
-import argparse
 import numpy as np
 import pandas as pd
 import matplotlib

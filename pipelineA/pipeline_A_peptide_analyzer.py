@@ -145,13 +145,22 @@ class PeptideAnalyzer:
             wb = load_workbook(self.file_path)
             ws = wb.active
             # Add headers for the columns by finding the empty column, then adding the header names. Note: row 1 is the header row
+            # reuse existing drug_class / drug_class_filtered columns if present (avoids duplicates on re-run), else append
+            headers = {ws.cell(row=1, column=c).value: c for c in range(1, ws.max_column + 1)}
             next_column = ws.max_column + 1
-            ws.cell(row=1, column=next_column, value='drug_class')
-            ws.cell(row=1, column=next_column + 1, value='drug_class_filtered')
+            class_col = headers.get('drug_class')
+            if class_col is None:
+                class_col = next_column
+                next_column += 1
+            filtered_col = headers.get('drug_class_filtered')
+            if filtered_col is None:
+                filtered_col = next_column
+            ws.cell(row=1, column=class_col, value='drug_class')
+            ws.cell(row=1, column=filtered_col, value='drug_class_filtered')
             # write corresponding class/value starting from row 2
             for i, (_, row) in enumerate(self.df.iterrows(), start=2):
-                ws.cell(row=i, column=next_column, value=row['drug_class'])
-                ws.cell(row=i, column=next_column + 1, value=row['drug_class_filtered'])
+                ws.cell(row=i, column=class_col, value=row['drug_class'])
+                ws.cell(row=i, column=filtered_col, value=row['drug_class_filtered'])
              # save it
             wb.save(self.file_path)
     def generate_results(self):

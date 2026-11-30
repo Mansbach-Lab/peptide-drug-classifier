@@ -134,9 +134,6 @@ plt.close()
 print(f"Saved path plot --> {OUT_PATH_PLOT}")
 
 
-from sklearn.linear_model import lasso_path
-print("Computing LASSO path for plot...")
-alphas_path, coefs_path, _ = lasso_path(X_train, y_train_centered, alphas=lasso.alphas_, max_iter=10_000)
 coef_at_chosen = pd.Series(lasso.coef_, index=X.columns)
 sorted_by_abs = coef_at_chosen.abs().sort_values(ascending=False)
 top10_names    = sorted_by_abs.head(10).index.tolist()

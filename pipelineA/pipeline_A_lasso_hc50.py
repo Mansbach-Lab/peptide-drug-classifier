@@ -37,7 +37,8 @@ Output:
 
 import pandas as pd
 from sklearn.linear_model import LassoCV
-from sklearn.preprocessing import LabelEncoder
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.model_selection import KFold
 import matplotlib.pyplot as plt
 import os
 from time import time
@@ -72,7 +73,6 @@ y = df[TARGET]
 # LabelEncode maps the 4 classes into integers as LassoCV needs numeric digits to operate. Output is for debugging.
 #le = LabelEncoder()
 #y = le.fit_transform(y_raw)
-y = df[TARGET]
 #print(f"Classes: {dict(zip(le.classes_, le.transform(le.classes_)))}")
 print(f"Feature matrix shape: {X.shape}")
 
@@ -80,15 +80,19 @@ print(f"Feature matrix shape: {X.shape}")
 # The penalty L1 forces less informative features to have their coefficients shrunk all the way to 0.
 # CV basically tries a range of regularization strengths (lambda/alpha) and picks the one with the best performance.
 
-train_mask = df["Split"] == "train"
+train_mask = (df["Split"] == "train") & df[TARGET].notna()
 X_train = X.loc[train_mask]
 y_train = y.loc[train_mask]
+# standardize features (fit on train only) and center y for lasso_path
+scaler = StandardScaler()
+X_train = pd.DataFrame(scaler.fit_transform(X_train), index=X_train.index, columns=X_train.columns)
+y_train_centered = y_train - y_train.mean()
 print(f"Fitting LASSO on {len(X_train)} train rows ({X_train.shape[1]} features).")
 
 t0 = time()
 print("Starting LASSO...")
 lasso = LassoCV(
-    cv=5,
+    cv=KFold(5, shuffle=True, random_state=42),
     max_iter=10_000, #Scikit learn default is 1000, but I decided to go with 10000 because there is simply too many features and it will cause a Convergence warning
     n_jobs=-1,
     random_state=42
@@ -104,6 +108,8 @@ excluded_features_after_LASSO = coefficient_series[coefficient_series==0] # Sinc
 print(f"\nFeatures before LASSO: {X.shape[1]}")
 print(f"Features after  LASSO: {len(surviving_features)}")
 print(f"Features excluded after LASSO: {len(excluded_features_after_LASSO)}")
+if surviving_features.empty:
+    raise SystemExit("LASSO dropped all features")
 df_surviving_features = df[drop_cols + list(surviving_features.index)]
 df_surviving_features.to_csv(OUT_FEAT, index=False) # saving the final feature matrix
 coef_df = coefficient_series.reset_index()
@@ -114,7 +120,7 @@ coef_df.to_csv(OUT_COEF, index=False) # False means it was excluded, true means 
 
 # coefficient path plot
 from sklearn.linear_model import lasso_path
-alphas_path, coefs_path, _ = lasso_path(X_train, y_train, alphas=lasso.alphas_, max_iter=10_000)
+alphas_path, coefs_path, _ = lasso_path(X_train, y_train_centered, alphas=lasso.alphas_, max_iter=10_000)
 fig, ax = plt.subplots(figsize=(12,6))
 for coef_row in coefs_path:
     ax.plot(alphas_path, coef_row, linewidth=0.7, alpha=0.6)
@@ -146,11 +152,11 @@ plt.close()
 print(f"Saved bar chart --> {OUT_PLOT}")
 # 1a top 10 coefficient path plot
 from sklearn.linear_model import lasso_path
-alphas_path, coefs_path, _ = lasso_path(X_train, y_train, alphas=lasso.alphas_, max_iter=10_000)
+alphas_path, coefs_path, _ = lasso_path(X_train, y_train_centered, alphas=lasso.alphas_, max_iter=10_000)
 coef_at_chosen = pd.Series(lasso.coef_, index=X.columns)
 sorted_by_abs = coef_at_chosen.abs().sort_values(ascending=False)
 top10_names    = sorted_by_abs.head(10).index.tolist()
-bottom10_names = sorted_by_abs.tail(10).index.tolist()
+bottom10_names = surviving_features.abs().sort_values().head(10).index.tolist()
 top10_idx    = [X.columns.get_loc(n) for n in top10_names]
 bottom10_idx = [X.columns.get_loc(n) for n in bottom10_names]
 
@@ -234,7 +240,7 @@ plt.close()
 print(f"Saved full bar chart --> {OUT_PLOT}")
 # plot 3 correlation heatmap of surviving features
 import seaborn as sns
-surviving_df = df[list(surviving_features.index)]
+surviving_df = X_train[surviving_features.index]
 corr_matrix = surviving_df.corr()
 
 fig, ax = plt.subplots(figsize=(max(8, len(surviving_features) * 0.5),
@@ -257,7 +263,7 @@ plt.savefig(OUT_HEATMAP, dpi=150)
 plt.close()
 print(f"Saved heatmap --> {OUT_HEATMAP}")
 # plot 4 correlation heatmap of excluded features
-excluded_df = df[list(excluded_features_after_LASSO.index)]
+excluded_df = X_train[excluded_features_after_LASSO.index]
 corr_matrix_excl = excluded_df.corr()
 
 fig, ax = plt.subplots(figsize=(max(12, len(excluded_features_after_LASSO) * 0.15),
@@ -274,7 +280,7 @@ sns.heatmap(
     xticklabels=False,
     yticklabels=False
 )
-ax.set_title("Correlation Matrix — 194 Excluded Features Post LASSO (HC50)")
+ax.set_title(f"Correlation Matrix — {len(excluded_features_after_LASSO)} Excluded Features Post LASSO (HC50)")
 plt.tight_layout()
 OUT_HEATMAP_EXCL = os.path.join(BASE_DIR, "lasso_correlation_heatmap_excluded_pipeline_A_hc50")
 plt.savefig(OUT_HEATMAP_EXCL, dpi=150)

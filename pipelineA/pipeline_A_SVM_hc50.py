@@ -36,7 +36,7 @@ X_train = df.loc[train_mask].drop(columns=META_DROP)
 y_train = df.loc[train_mask, LABEL_COL]
 X_test  = df.loc[test_mask].drop(columns=META_DROP)
 y_test  = df.loc[test_mask, LABEL_COL]
-print(f"Training size: {len(X_train)} rows. Testing size: {test_mask, LABEL_COL} rows.")
+print(f"Training size: {len(X_train)} rows. Testing size: {len(X_test)} rows.")
 print(f"Features: {X_train.shape[1]}")
 
 # Training the SVM
